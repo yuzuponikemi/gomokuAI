@@ -560,17 +560,24 @@ class VCTSearch:
             new_board = board.copy()
             new_board.set_stone(attack_pos.x, attack_pos.y, stone)
 
-            # 相手の防御点
+            # 相手の防御点（攻撃手と同じ位置は攻撃者が既に占有しているため除外）
             defense_points = three.defense_points
             if not defense_points:
                 continue
 
-            # 各防御点に対して
-            all_defenses_lead_to_win = True
-            for defense_pos in defense_points:
-                if defense_pos == attack_pos:
-                    continue
+            valid_defenses = [dp for dp in defense_points if dp != attack_pos]
 
+            if not valid_defenses:
+                # 有効な防御点がすべて攻撃手で埋まった → 相手は防御不能
+                sequence.append(attack_pos)
+                vcf_result = self._vcf_search.search(new_board, rule, stone)
+                if vcf_result.is_winning:
+                    sequence.extend(vcf_result.win_sequence)
+                return True
+
+            # 各有効防御点に対して VCF が成立するか検証
+            all_defenses_lead_to_win = True
+            for defense_pos in valid_defenses:
                 defense_board = new_board.copy()
                 defense_board.set_stone(defense_pos.x, defense_pos.y, stone.opponent())
 
@@ -581,7 +588,7 @@ class VCTSearch:
                     all_defenses_lead_to_win = False
                     break
 
-            if all_defenses_lead_to_win and defense_points:
+            if all_defenses_lead_to_win:
                 sequence.append(attack_pos)
                 # 最初の防御に対するVCF手順を追加
                 vcf_result = self._vcf_search.search(new_board, rule, stone)

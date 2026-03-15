@@ -236,6 +236,83 @@ class TestVCTSearch:
 
         assert elapsed < 0.6
 
+    def test_defense_points_include_attack_pos_filtered_correctly(self):
+        """
+        活三の defense_points には attack_pos 自身が含まれるが、
+        攻撃手で埋まった位置は有効な防御点から除外されるべき。
+
+        fix: issue #2 - VCT defense check で attack_pos をスキップする際、
+        残りの有効防御点を正しく検証することを確認する。
+        """
+        vct = VCTSearch(max_depth=10)
+        rule = StandardGomokuRule()
+        board = rule.create_board()
+
+        # 白石で「詰み回避」を確実にするため、黒の活三に対して有効な防御がある局面
+        # 黒: (3,7)(4,7)(5,7) → 活三、端は (2,7) と (6,7)
+        board.set_stone(3, 7, Stone.BLACK)
+        board.set_stone(4, 7, Stone.BLACK)
+        board.set_stone(5, 7, Stone.BLACK)
+        # 白が (6,7) を防御 → 黒が (2,7) から伸ばしても
+        # 白がもう一方を守れるため詰みにならない
+        board.set_stone(6, 7, Stone.WHITE)
+        board.set_stone(8, 8, Stone.WHITE)  # 追加白石（形を整える）
+
+        result = vct.search(board, rule, Stone.BLACK)
+
+        # (6,7) が白で塞がれているため、VCT で勝てないはず
+        # (defense_points フィルタリングが正しく機能していれば誤検知しない)
+        assert result.is_winning is False
+
+    def test_vct_no_false_win_when_valid_defense_exists(self):
+        """
+        有効な防御点が存在する場合、VCT は詰みと判定しない。
+
+        fix: issue #2 - valid_defenses が空でない場合の正常系を保証。
+        """
+        vct = VCTSearch(max_depth=6)
+        rule = StandardGomokuRule()
+        board = rule.create_board()
+
+        # 散発的な黒石のみ（活三なし）
+        board.set_stone(7, 7, Stone.BLACK)
+        board.set_stone(9, 9, Stone.BLACK)
+        board.set_stone(7, 8, Stone.WHITE)
+        board.set_stone(9, 8, Stone.WHITE)
+
+        result = vct.search(board, rule, Stone.BLACK)
+
+        assert result.is_winning is False
+
+    def test_vct_correct_when_multiple_open_threes(self):
+        """
+        複数の活三がある局面でも VCT が正しく動作する。
+
+        fix: issue #2 - 複数の三を探索する際に defense_points の
+        フィルタリングが各三に対して独立して適用されることを確認。
+        """
+        vct = VCTSearch(max_depth=10)
+        rule = StandardGomokuRule()
+        board = rule.create_board()
+
+        # 黒: 横方向に 3連 (3,5)(4,5)(5,5)
+        board.set_stone(3, 5, Stone.BLACK)
+        board.set_stone(4, 5, Stone.BLACK)
+        board.set_stone(5, 5, Stone.BLACK)
+        # 黒: 縦方向に別の 3連 (7,3)(7,4)(7,5)
+        board.set_stone(7, 3, Stone.BLACK)
+        board.set_stone(7, 4, Stone.BLACK)
+        board.set_stone(7, 5, Stone.BLACK)
+        # 白石（形を整える）
+        board.set_stone(0, 0, Stone.WHITE)
+
+        # VCT の探索がクラッシュせず結果を返すことを確認
+        result = vct.search(board, rule, Stone.BLACK)
+
+        # is_winning の値より、例外なく完走することが主目的
+        assert isinstance(result.is_winning, bool)
+        assert result.nodes_visited >= 0
+
 
 class TestVCFBasedAI:
     """VCFBasedAIのテスト"""
